@@ -224,7 +224,7 @@ const MetaApiSync = {
           pos = deal.entryType === 'DEAL_ENTRY_OUT' ? 'SELL' : 'BUY';
         }
 
-        const dateStr = deal.time ? deal.time.split('T')[0] : new Date().toISOString().split('T')[0];
+        const dateStr = App.today(deal.time ? new Date(deal.time) : new Date());
 
         const newTrade = {
           TradeID: DB.uid(),

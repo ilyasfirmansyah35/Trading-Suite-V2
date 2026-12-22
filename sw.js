@@ -1,4 +1,4 @@
-const CACHE = 'ts-v2.9.5';
+const CACHE = 'ts-v2.9.6';
 const SHELL = [
   './',
   './index.html',

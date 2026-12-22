@@ -175,8 +175,8 @@ const GDriveSync = {
       }
     }, 4000);
 
-    // prompt: '' = silent (no popup)
-    this._tokenClient.requestAccessToken({ prompt: '' });
+    // Restore only the previously connected Google account.
+    this._tokenClient.requestAccessToken({ prompt: 'none', login_hint: this._userProfile.email });
   },
 
   /**
@@ -190,8 +190,8 @@ const GDriveSync = {
     }
 
     this.setSyncingState(true, 'Menghubungkan ke Google...');
-    // prompt: 'select_account' forces account picker popup
-    this._tokenClient.requestAccessToken({ prompt: 'select_account' });
+    const email = this._userProfile?.email;
+    this._tokenClient.requestAccessToken(email ? { prompt: '', login_hint: email } : { prompt: 'select_account' });
   },
 
   /**

@@ -2,6 +2,11 @@
 // No GAS URL. All data saved locally on device.
 
 // ═══ DATABASE (localStorage) ═══
+function lossLimit(account) {
+  const limit = Number(account?.DailyLossLimit);
+  return Number.isFinite(limit) && limit > 0 ? limit : 0;
+}
+
 const DB = {
   get(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } },
   set(key, val) { localStorage.setItem(key, JSON.stringify(val)); },
@@ -94,7 +99,7 @@ const API = {
   getStats(accId) {
     const acc = DB.getAccounts().find(a => a.AccountID === accId) || {};
     const all = DB.getTrades().filter(t => t.AccountID === accId);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = App.today();
 
     // Summary
     const wins = all.filter(t => t.Result === 'Win');
@@ -127,7 +132,7 @@ const API = {
     let dailyTarget = parseFloat(acc.DailyTarget) || 0;
     const pct = parseFloat(acc.DailyTargetPct) || 0;
     if (pct > 0) dailyTarget = (init + netProfit - todayProfit) * pct / 100;
-    const dailyLossLimit = parseFloat(acc.DailyLossLimit) || 0;
+    const dailyLossLimit = lossLimit(acc);
     const targetProgress = dailyTarget > 0 ? Math.min((todayProfit / dailyTarget) * 100, 100) : 0;
     const targetReached = dailyTarget > 0 && todayProfit >= dailyTarget;
     const lossLimitReached = dailyLossLimit > 0 && todayLossTotal >= dailyLossLimit;
@@ -234,8 +239,7 @@ const App = {
     return s.length > 2 ? parseInt(s.slice(0, -2), 10) : Math.floor(r / 100);
   },
 
-  today() {
-    const d = new Date();
+  today(d = new Date()) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -370,7 +374,7 @@ const App = {
         doc.text('⚠️ Trading emas mengandung risiko tinggi', 196, 289, { align: 'right' });
       }
 
-      const fname = 'Trading-Suite-' + (acc ? acc.Name.replace(/\s+/g, '-') : 'Report') + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
+      const fname = 'Trading-Suite-' + (acc ? acc.Name.replace(/\s+/g, '-') : 'Report') + '-' + App.today() + '.pdf';
       doc.save(fname);
       App.toast('✅ PDF berhasil didownload!');
     } catch (e) { App.toast('❌ Gagal buat PDF: ' + e.message); }
@@ -639,8 +643,8 @@ const Dashboard = {
             <div class="dpc-bar-wrap"><div class="dpc-bar-fill target" style="width:${Math.min(d.targetProgress, 100)}%"></div></div>
           </div>
           <div class="dpc-metric" style="margin-top:8px">
-            <div class="dpc-text">Batas Loss Harian: ${fmt(d.dailyLossLimit || (s.initialBalance * 0.03))} (${d.lossLimitReached ? 'Loss Limit' : 'Aman · ' + Math.round((d.todayLossTotal / (d.dailyLossLimit || 1)) * 100) + '%'})</div>
-            <div class="dpc-bar-wrap"><div class="dpc-bar-fill loss" style="width:${Math.min((d.todayLossTotal / (d.dailyLossLimit || 1)) * 100, 100)}%"></div></div>
+            <div class="dpc-text">Batas Loss Harian: ${d.dailyLossLimit ? fmt(d.dailyLossLimit) + ' (' + (d.lossLimitReached ? 'Loss Limit' : 'Aman · ' + Math.round(d.todayLossTotal / d.dailyLossLimit * 100) + '%') + ')' : 'Nonaktif'}</div>
+            <div class="dpc-bar-wrap"><div class="dpc-bar-fill loss" style="width:${d.dailyLossLimit ? Math.min(d.todayLossTotal / d.dailyLossLimit * 100, 100) : 0}%"></div></div>
           </div>
           <div class="dpc-badges-row">
             <span class="badge-pill-win"><i class="bi bi-check-lg me-1"></i>${d.todayWins} Win</span>
@@ -749,7 +753,7 @@ const Dashboard = {
 
     const firstDay = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = App.today();
     const cur = this._currency || 'IDR';
     const fmt = v => App.fmt(v, cur);
 
@@ -1571,7 +1575,7 @@ const Calculator = {
 
       <!-- Rule Check Card -->
       <div class="calc-rule-card">
-        <div class="calc-rule-item" id="calRule1"><i class="bi bi-check2 me-2"></i>Resiko <span id="calRuleRisk">1%</span> masih di bawah batas harian (<span id="calRuleDaily">$3,000</span>)</div>
+        <div class="calc-rule-item" id="calRule1"><i class="bi bi-check2 me-2"></i>Resiko <span id="calRuleRisk">1%</span> · Batas harian (<span id="calRuleDaily">—</span>)</div>
         <div class="calc-rule-item" id="calRule2"><i class="bi bi-check2 me-2"></i>Target Risk/Reward minimum 1:2 terpenuhi</div>
       </div>
       ` : this._tab === 'rr' ? `
@@ -1714,8 +1718,8 @@ const Calculator = {
 
     const rDailyEl = document.getElementById('calRuleDaily');
     if (rDailyEl) {
-      const dailyLimit = acc ? (parseFloat(acc.DailyLossLimit) || (bal * 0.03)) : (bal * 0.03);
-      rDailyEl.textContent = cur === 'IDR' ? 'Rp ' + Math.round(dailyLimit).toLocaleString('id-ID') : '$' + Math.round(dailyLimit).toLocaleString('en-US');
+      const dailyLimit = lossLimit(acc);
+      rDailyEl.textContent = !dailyLimit ? "Nonaktif" : cur === 'IDR' ? 'Rp ' + Math.round(dailyLimit).toLocaleString('id-ID') : '$' + Math.round(dailyLimit).toLocaleString('en-US');
     }
   }
 };
@@ -1778,18 +1782,18 @@ const Settings = {
 
         <!-- GOOGLE CLOUD SYNC CARD -->
         <div class="settings-google-card">
-          ${isGoogleLoggedIn && gUser ? `
+          ${gUser ? `
             <div class="sgc-profile-row">
               ${gUser.picture ? `<img src="${gUser.picture}" class="sgc-avatar" alt="Profile" />` : `<div class="sgc-avatar-placeholder">${(gUser.name || 'G')[0]}</div>`}
               <div class="sgc-info">
                 <div class="sgc-name">${gUser.name || 'Pengguna Google'}</div>
                 <div class="sgc-email">${gUser.email || ''}</div>
-                <div class="sgc-status"><span class="status-dot-circle" style="color:#10B981">●</span> Google Drive AppData Terhubung</div>
+                <div class="sgc-status">${isGoogleLoggedIn ? `<span class="status-dot-circle" style="color:#10B981">●</span> Google Drive AppData Terhubung` : 'Profil tersimpan · Drive belum terhubung'}</div>
               </div>
             </div>
             <div class="sgc-actions-row">
               <button type="button" class="sgc-btn-sync" onclick="GDriveSync.manualSync()">
-                <i class="bi bi-arrow-repeat"></i> Sync Sekarang
+                <i class="bi bi-arrow-repeat"></i> ${isGoogleLoggedIn ? "Sync Sekarang" : "Hubungkan kembali"}
               </button>
               <button type="button" class="sgc-btn-logout" onclick="GDriveSync.signOut()">
                 <i class="bi bi-box-arrow-right"></i> Keluar
@@ -2022,8 +2026,8 @@ const Settings = {
 
     // Saldo & loss limit
     const balStr = fmt(a.InitialBalance || (cur === 'USD' ? (idx === 0 ? 209891 : 100000) : 10000000));
-    const lossLimitVal = a.DailyLossLimit || (a.InitialBalance ? a.InitialBalance * 0.03 : (cur === 'USD' ? 300 : 300000));
-    const lossLimitStr = isEvaluasi ? `Max DD: ${fmt(lossLimitVal)}` : `Loss Limit: ${fmt(lossLimitVal)}`;
+    const lossLimitVal = lossLimit(a);
+    const lossLimitStr = !lossLimitVal ? "Loss Limit: Nonaktif" : isEvaluasi ? `Max DD: ${fmt(lossLimitVal)}` : `Loss Limit: ${fmt(lossLimitVal)}`;
 
     const isMT5 = !!(a.metaApiAccountId || a.isMetaApi);
     const mt5Badge = isMT5 ? '<span class="mt5-badge"><i class="bi bi-cpu-fill"></i> MT5</span>' : '';
@@ -2096,7 +2100,7 @@ const Settings = {
     document.getElementById('accountStatus').value = a.Status || 'Active';
     document.getElementById('accountTarget').value = a.DailyTarget || '';
     document.getElementById('accountTargetPct').value = a.DailyTargetPct || 0;
-    document.getElementById('accountLossLimit').value = a.DailyLossLimit || '';
+    document.getElementById('accountLossLimit').value = lossLimit(a);
     document.getElementById('accountBalance').value = a.InitialBalance || '';
     const iv = (a.Icon && typeof a.Icon === 'string') ? a.Icon.trim() : 'bi-briefcase-fill';
     document.getElementById('accountIcon').value = iv;
