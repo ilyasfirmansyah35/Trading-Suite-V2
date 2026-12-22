@@ -19,15 +19,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Refresh USD calendar and validate before publishing
+      - name: Fetch official calendar (retry transient failures)
         run: |
-          python3 update_news.py
+          curl --fail --silent --show-error --retry 2 --max-time 25 --retry-max-time 90 \
+            --user-agent 'Trading-Suite-V2/1.0 (+https://github.com/ilyasfirmansyah35/Trading-Suite-V2)' \
+            https://nfs.faireconomy.media/ff_calendar_thisweek.json -o "$RUNNER_TEMP/feed.json"
+      - name: Validate USD events and prepare site
+        run: |
           python3 - <<'PY'
-          import json, datetime
-          events = json.load(open('usd-calendar.json'))['events']
+          import json, datetime, os
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'feed.json')) as feed:
+              rows = json.load(feed)
+          events = [row for row in rows if row.get('country') == 'USD']
+          with open('usd-calendar.json', 'w') as out:
+              json.dump({'updated': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'events': events}, out)
           if not events:
               raise ValueError('No USD events; keep previous deployment')
           for event in events:
