@@ -27,6 +27,11 @@ jobs:
           curl --fail --silent --show-error --retry 2 --max-time 25 --retry-max-time 90 \
             --user-agent 'Trading-Suite-V2/1.0 (+https://github.com/ilyasfirmansyah35/Trading-Suite-V2)' \
             https://nfs.faireconomy.media/ff_calendar_thisweek.json -o "$RUNNER_TEMP/feed.json"
+      - name: Refresh supplemental BEA schedule
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --max-time 30 https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics -o "$RUNNER_TEMP/bea.ics"
+          python3 build_upcoming.py "$RUNNER_TEMP/bea.ics"
       - name: Validate USD events and prepare site
         run: |
           python3 - <<'PY'
@@ -44,7 +49,7 @@ jobs:
               datetime.datetime.fromisoformat(event['date'].replace('Z', '+00:00'))
           PY
           mkdir _site
-          cp -r icons index.html style.css app.js gdrive-sync.js metaapi-sync.js manifest.json sw.js usd-calendar.json _site/
+          cp -r icons index.html style.css app.js gdrive-sync.js metaapi-sync.js manifest.json sw.js usd-calendar.json usd-upcoming.json _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

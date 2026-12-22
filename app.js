@@ -2469,11 +2469,20 @@ const UsdNews = {
       const response = await fetch('usd-calendar.json', {cache:'no-store'});
       if (!response.ok) throw Error();
       const {events, updated} = await response.json();
+      let supplement = [];
+      try {
+        const extra = await fetch('usd-upcoming.json', {cache:'no-store'});
+        if (!extra.ok) throw Error();
+        supplement = (await extra.json()).events;
+      } catch { console.warn('Kalender tambahan tidak tersedia'); }
+      // Only supplement dates beyond the primary feed coverage.
+      const end = Math.max(...events.map(e => Date.parse(e.date)));
+      events.push(...supplement.filter(e => Date.parse(e.date) > end));
       const now = Date.now();
       this.events = events.filter(e => e.country === 'USD' && Number.isFinite(Date.parse(e.date)))
         .sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
       const stamp = new Date(updated).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'});
-      meta.textContent = `Minggu ini · ${Intl.DateTimeFormat().resolvedOptions().timeZone} · ${now-Date.parse(updated)>7200000?'Data lama':'Diperbarui'} ${stamp}`;
+      meta.textContent = `Forex Factory + jadwal resmi BEA (belum lengkap) · ${Intl.DateTimeFormat().resolvedOptions().timeZone} · ${now-Date.parse(updated)>7200000?'Data lama':'Diperbarui'} ${stamp}`;
       this.render();
     } catch {
       meta.textContent = 'Kalender gagal diperbarui. Coba lagi nanti.';
@@ -2526,6 +2535,7 @@ const UsdNews = {
       time.dateTime = event.date;
       const info = add(row,'div','');
       add(info,'strong',event.title);
+      if (event.source) add(info,'small','Sumber: ' + event.source + ' · Jadwal resmi; prediksi belum tersedia');
       const stats = add(row,'section','','news-stats');
       for (const [label,value] of [['Prediksi',event.forecast],['Sebelumnya',event.previous]]) {
         const cell = add(stats,'div','');
@@ -2534,8 +2544,8 @@ const UsdNews = {
       }
       const [direction, text] = this.goldScenario(event);
       add(row,'footer',text,'gold-' + direction);
-      add(row,'b',({High:'Tinggi',Medium:'Sedang',Low:'Rendah',Holiday:'Libur'})[event.impact] || '—',event.impact);
+      add(row,'b',({High:'Tinggi',Medium:'Sedang',Low:'Rendah',Holiday:'Libur',Unknown:'Belum dinilai'})[event.impact] || '—',event.impact);
     }
-    if (!upcoming.length) add(list,'p','Tidak ada berita USD yang sesuai dengan filter di kalender minggu ini.');
+    if (!upcoming.length) add(list,'p','Belum ada jadwal sesuai filter dalam data yang tersedia. Ini bukan berarti tidak ada berita pada tanggal tersebut.');
   }
 };
