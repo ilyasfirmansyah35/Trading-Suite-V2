@@ -17,7 +17,7 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
         rel="stylesheet" />
-    <link rel="stylesheet" href="style.css?v=2.9.6" />
+    <link rel="stylesheet" href="style.css?v=2.9.9" />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
@@ -50,6 +50,22 @@
         <main class="page-area" id="pageArea">
             <div id="page-dashboard"></div>
             <div id="page-calculator" class="d-none"></div>
+            <section id="page-news" class="d-none">
+                <header><h1>News USD</h1><button id="news-reset" type="button" onclick="UsdNews.reset()">Reset filter</button></header>
+                <div id="news-meta" role="status">Memuat kalender…</div>
+                <aside id="news-info"><strong>Info penting</strong>Disarankan tidak trading pada Bank Holiday<b id="news-holiday"></b></aside>
+                <div id="news-filters" onchange="UsdNews.render()">
+                    <label>Dari tanggal<input type="date" id="news-from"></label>
+                    <label>Sampai tanggal<input type="date" id="news-to"></label>
+                    <div role="group" aria-label="Dampak berita">
+                        <label><input type="checkbox" value="High" checked>Tinggi</label>
+                        <label><input type="checkbox" value="Medium" checked>Sedang</label>
+                        <label><input type="checkbox" value="Low" checked>Rendah</label>
+                    </div>
+                </div>
+                <details class="gold-guide"><summary>Cara membaca arah Gold (XAU/USD)</summary>Prediksi adalah perkiraan pasar. Sebelumnya adalah angka pembanding dari kalender. Jika prediksi mengarah ke USD yang lebih lemah, Gold berpotensi naik, dan sebaliknya. Klaim pengangguran dibaca terbalik. Netral berarti kedua angka sama, bukan harga pasti tetap. Pasar bisa sudah memperhitungkan prediksi; hasil aktual dan imbal hasil obligasi bisa membalik arah.</details>
+                <div id="news-list"></div>
+            </section>
             <div id="page-trades" class="d-none"></div>
             <div id="page-settings" class="d-none"></div>
         </main>
@@ -77,6 +93,9 @@
                         <line x1="14" y1="16" x2="16" y2="16"></line>
                     </svg>
                 </div>
+            </button>
+            <button class="nav-item" id="nav-news" onclick="App.go('news')" aria-label="News USD" title="News USD">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 4h15v15a2 2 0 0 0 2 2H5a2 2 0 0 1-2-2zM18 9h4v10a2 2 0 0 1-2 2M6 8h9M6 12h4v5H6zM12 12h3m-3 5h3"/></svg>
             </button>
             <button class="nav-fab-wrap" onclick="Trades.openAddModal()" aria-label="Tambah Trade" style="background:transparent;border:none;padding:0;outline:none;">
                 <div class="nav-fab"><i class="bi bi-plus-lg"></i></div>
@@ -443,9 +462,9 @@
         </div>
     </div>
 
-    <script src="gdrive-sync.js?v=2.9.6"></script>
-    <script src="metaapi-sync.js?v=2.9.6"></script>
-    <script src="app.js?v=2.9.6"></script>
+    <script src="gdrive-sync.js?v=2.9.9"></script>
+    <script src="metaapi-sync.js?v=2.9.9"></script>
+    <script src="app.js?v=2.9.9"></script>
 </body>
 
 </html>

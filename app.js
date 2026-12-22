@@ -387,15 +387,17 @@ const App = {
   },
 
   go(page) {
-    ['dashboard', 'calculator', 'trades', 'settings'].forEach(p => {
+    ['dashboard', 'calculator', 'news', 'trades', 'settings'].forEach(p => {
       document.getElementById('page-' + p).classList.toggle('d-none', p !== page);
       document.getElementById('nav-' + p)?.classList.toggle('active', p === page);
     });
     const tb = document.getElementById('mainTopbar');
-    if (tb) tb.style.display = (page === 'dashboard' || page === 'calculator' || page === 'trades' || page === 'settings') ? 'none' : 'flex';
+    if (tb) tb.style.display = (page === 'dashboard' || page === 'calculator' || page === 'news' || page === 'trades' || page === 'settings') ? 'none' : 'flex';
     if (page === 'dashboard') Dashboard.render();
     if (page === 'trades') Trades.render();
     if (page === 'calculator') Calculator.render();
+    clearTimeout(UsdNews.timer);
+    if (page === 'news') UsdNews.load();
     if (page === 'settings') Settings.render();
   },
 
@@ -2445,3 +2447,95 @@ const Settings = {
 };
 
 window.addEventListener('DOMContentLoaded', () => App.init());
+
+const UsdNews = {
+  goldScenario({title,forecast,previous}) {
+    // Directional USD sensitivity only; not a model of release surprises.
+    const parse = value => /^([+-]?\d+(?:\.\d+)?)(%|K|M|B|T)?$/.exec(String(value ?? '').trim());
+    const f = parse(forecast), p = parse(previous);
+    const unknown = ['unknown','Gold: belum ada indikasi'];
+    if (!f || !p || f[2] !== p[2]) return unknown;
+    const inverse = /^(?:Unemployment Claims|Unemployment Rate|Initial Jobless Claims)$/i.test(title);
+    const direct = /^(?:(?:Final |Prelim |Advance |Core )?(?:GDP(?: Price Index)?|PCE Price Index|CPI|PPI|Durable Goods Orders|Retail Sales|Personal Income|Personal Spending|Average Hourly Earnings)(?: [mqy]\/[mqy])?|New Home Sales|CB Consumer Confidence|Richmond Manufacturing Index|(?:ADP )?(?:Weekly |Non-Farm )?Employment Change|Federal Funds Rate)$/i.test(title);
+    if (!direct && !inverse) return unknown;
+    const delta = Number(f[1]) - Number(p[1]);
+    if (!delta) return ['flat','→ Gold: netral · prediksi sama'];
+    return (inverse ? -delta : delta) < 0 ? ['up','↗ Gold berpotensi naik'] : ['down','↘ Gold berpotensi turun'];
+  },
+  async load() {
+    const meta = document.getElementById('news-meta');
+    clearTimeout(this.timer);
+    try {
+      const response = await fetch('usd-calendar.json', {cache:'no-store'});
+      if (!response.ok) throw Error();
+      const {events, updated} = await response.json();
+      const now = Date.now();
+      this.events = events.filter(e => e.country === 'USD' && Number.isFinite(Date.parse(e.date)))
+        .sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+      const stamp = new Date(updated).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'});
+      meta.textContent = `Minggu ini · ${Intl.DateTimeFormat().resolvedOptions().timeZone} · ${now-Date.parse(updated)>7200000?'Data lama':'Diperbarui'} ${stamp}`;
+      this.render();
+    } catch {
+      meta.textContent = 'Kalender gagal diperbarui. Coba lagi nanti.';
+    }
+    clearTimeout(this.timer);
+    if (!document.getElementById('page-news').classList.contains('d-none')) this.timer=setTimeout(()=>this.load(),60000);
+  },
+  reset() {
+    document.querySelectorAll('#news-filters input').forEach(input => {
+      if (input.type === 'checkbox') input.checked = true;
+      else input.value = '';
+    });
+    this.render();
+  },
+  render() {
+    if (!this.events) return;
+    const list = document.getElementById('news-list');
+    const from = document.getElementById('news-from').value;
+    const to = document.getElementById('news-to').value;
+    const impacts = Array.from(document.querySelectorAll('#news-filters input:checked'), el => el.value);
+    // US bank holidays are calendar dates, not timed releases.
+    const holidays = new Set(this.events.filter(e => e.impact === 'Holiday' && /bank holiday/i.test(e.title))
+      .map(e => e.date.slice(0,10)).filter(day => day >= App.today()));
+    document.getElementById('news-holiday').textContent = Array.from(holidays, day =>
+      new Date(day + 'T12:00').toLocaleDateString('id-ID',{dateStyle:'full'})).join(' · ') || 'Tidak ada Bank Holiday mendatang di kalender minggu ini.';
+    if (from && to && from > to) {
+      list.textContent = 'Tanggal akhir tidak boleh sebelum tanggal awal.';
+      return;
+    }
+    const upcoming = this.events.filter(e => {
+      const date = new Date(e.date);
+      const day = App.today(date);
+      return impacts.includes(e.impact) && date.getTime() > Date.now() && (!from || day >= from) && (!to || day <= to);
+    });
+    list.replaceChildren();
+    const add = (parent,tag,text,cls='') => {
+      const node = document.createElement(tag);
+      node.className = cls;
+      node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    let day;
+    for (const event of upcoming) {
+      const date = new Date(event.date);
+      const label = date.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long'});
+      if (label !== day) add(list,'h2',day=label);
+      const row = add(list,'article','');
+      const time = add(row,'time',date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}));
+      time.dateTime = event.date;
+      const info = add(row,'div','');
+      add(info,'strong',event.title);
+      const stats = add(row,'section','','news-stats');
+      for (const [label,value] of [['Prediksi',event.forecast],['Sebelumnya',event.previous]]) {
+        const cell = add(stats,'div','');
+        add(cell,'span',label);
+        add(cell,'strong',value ? String(value).replace('.', ',') : '—');
+      }
+      const [direction, text] = this.goldScenario(event);
+      add(row,'footer',text,'gold-' + direction);
+      add(row,'b',({High:'Tinggi',Medium:'Sedang',Low:'Rendah',Holiday:'Libur'})[event.impact] || '—',event.impact);
+    }
+    if (!upcoming.length) add(list,'p','Tidak ada berita USD yang sesuai dengan filter di kalender minggu ini.');
+  }
+};
