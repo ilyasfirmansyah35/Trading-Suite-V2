@@ -395,7 +395,7 @@ const App = {
     if (tb) tb.style.display = (page === 'dashboard' || page === 'calculator' || page === 'news' || page === 'trades' || page === 'settings') ? 'none' : 'flex';
     if (page === 'dashboard') Dashboard.render();
     if (page === 'trades') Trades.render();
-    if (page === 'calculator') Calculator.render();
+    if (page === 'calculator') Calculator.open();
     clearTimeout(UsdNews.timer);
     if (page === 'news') UsdNews.load();
     if (page === 'settings') Settings.render();
@@ -426,6 +426,7 @@ const App = {
   selectAccount(id) {
     this.setAccount(id);
     this.closeSheet('accPickerSheet');
+    if (!document.getElementById('page-calculator').classList.contains('d-none')) Calculator.open();
     Dashboard.render();
     if (!document.getElementById('page-trades').classList.contains('d-none')) Trades.render();
   },
@@ -1300,16 +1301,34 @@ const Calculator = {
   _rate: 16250,
   _tab: 'lot',
   _rMode: 'percent', // 'percent' or 'nominal'
-  _riskPct: 1.0,
-  _riskNominal: 0,
+  _riskPct: '',
+  _riskNominal: '',
   _riskAmount: 0,
   _bal: 0,
-  _sl: 30,
+  _sl: '',
   _pair: 'XAUUSD',
   _rrDir: 'BUY',
   _rrEntry: 2650.0,
   _rrSL: 2640.0,
   _rrTP: 2670.0,
+
+  async open() {
+    const request = this._openRequest = (this._openRequest || 0) + 1;
+    this._riskPct = this._riskNominal = this._sl = '';
+    this._riskAmount = 0;
+    this._bal = '';
+    this._tab = 'lot';
+    this.render();
+    const accountId = App.state.currentAccountId;
+    if (!App.state.currentAccount || !accountId) return;
+    try {
+      const stats = await API.getStats(accountId);
+      if (request !== this._openRequest || accountId !== App.state.currentAccountId) return;
+      const balance = Number(stats.summary.currentBalance);
+      this._bal = Number.isFinite(balance) ? balance : '';
+      this.render();
+    } catch { /* Keep balance empty rather than using a fictional fallback. */ }
+  },
 
   async fetchRate() {
     const el = document.getElementById('ratePillText'); if (el) el.textContent = 'Memuat...';
@@ -1482,20 +1501,9 @@ const Calculator = {
     const el = document.getElementById('page-calculator');
     const acc = App.state.currentAccount;
     const cur = acc ? acc.Currency : 'USD';
-    const initBal = acc ? (parseFloat(acc.InitialBalance) || (cur === 'IDR' ? 10000000 : 209891)) : (cur === 'IDR' ? 10000000 : 209891);
-    const defaultNominal = cur === 'IDR' ? 100000 : 100;
-    if (!this._riskNominal) this._riskNominal = defaultNominal;
-
-    const bal = this._bal || initBal;
-    let currentRisk = this._riskAmount;
-    if (!currentRisk || currentRisk <= 0) {
-      if (this._rMode === 'percent') {
-        currentRisk = bal * ((this._riskPct || 1.0) / 100);
-      } else {
-        currentRisk = this._riskNominal || defaultNominal;
-      }
-      this._riskAmount = currentRisk;
-    }
+    const initBal = this._bal;
+    const bal = Number(this._bal);
+    const currentRisk = this._riskAmount || 0;
 
     const rrChips = cur === 'IDR' ? [50000, 100000, 250000, 500000] : [50, 100, 200, 500];
 
@@ -1529,7 +1537,7 @@ const Calculator = {
         <div class="form-row-2">
           <div class="calc-field-group">
             <label class="calc-label">Saldo Akun (${cur})</label>
-            <input type="number" id="calBalance" class="calc-field" value="${initBal}" placeholder="${cur === 'IDR' ? '10000000' : '209891'}" oninput="Calculator.calculate()"/>
+            <input type="number" id="calBalance" class="calc-field" value="${initBal}" readonly aria-readonly="true" title="Otomatis mengikuti saldo akhir Dashboard"/>
           </div>
           <div class="calc-field-group">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -1540,7 +1548,7 @@ const Calculator = {
               </div>
             </div>
             <div style="position:relative">
-              <input type="number" id="calRisk" class="calc-field" value="${this._rMode === 'percent' ? this._riskPct : this._riskNominal}" step="${this._rMode === 'percent' ? '0.1' : (cur === 'IDR' ? '10000' : '50')}" placeholder="${this._rMode === 'percent' ? '1.0' : defaultNominal}" oninput="Calculator.calculate()"/>
+              <input type="number" id="calRisk" class="calc-field" value="${this._rMode === 'percent' ? this._riskPct : this._riskNominal}" step="${this._rMode === 'percent' ? '0.1' : (cur === 'IDR' ? '10000' : '50')}" placeholder="Isi risiko" oninput="Calculator.calculate()"/>
               <span style="position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:12px;font-weight:700;color:#64748B;pointer-events:none">${this._rMode === 'percent' ? '%' : cur}</span>
             </div>
           </div>
@@ -1548,12 +1556,12 @@ const Calculator = {
 
         <div class="calc-field-group" style="margin-top:14px">
           <label class="calc-label">Stop Loss (Pips / Points)</label>
-          <input type="number" id="calSL" class="calc-field" value="30" placeholder="30" oninput="Calculator.calculate()"/>
+          <input type="number" id="calSL" class="calc-field" value="${this._sl}" placeholder="Isi stop loss" oninput="Calculator.calculate()"/>
         </div>
       </div>
 
       <!-- Result Card (Ukuran Lot Direkomendasikan) -->
-      <div class="calc-result-card" id="calResult">
+      <div class="calc-result-card" id="calResult" style="display:none">
         <div class="calc-res-label">UKURAN LOT DIREKOMENDASIKAN</div>
         <div class="calc-giant-lot-wrap">
           <span class="calc-giant-val" id="calLotVal">0.70</span>
@@ -1673,9 +1681,18 @@ const Calculator = {
 
     const acc = App.state.currentAccount;
     const cur = acc ? acc.Currency : 'USD';
-    const bal = parseFloat(balEl.value) || (cur === 'IDR' ? 10000000 : 209891);
-    const riskVal = parseFloat(riskEl.value) || (this._rMode === 'percent' ? 1.0 : (cur === 'IDR' ? 100000 : 100));
-    const sl = parseFloat(slEl.value) || 30;
+    const bal = Number(this._bal);
+    const riskVal = parseFloat(riskEl.value);
+    const sl = parseFloat(slEl.value);
+    this._sl = slEl.value;
+    this._riskPct = this._rMode === 'percent' ? riskEl.value : '';
+    this._riskNominal = this._rMode === 'nominal' ? riskEl.value : '';
+    const valid = !!acc && this._bal !== '' && Number.isFinite(bal) && bal > 0 &&
+      Number.isFinite(riskVal) && riskVal > 0 && Number.isFinite(sl) && sl > 0;
+    document.getElementById('calResult').style.display = valid ? '' : 'none';
+    const rules = document.getElementById('calRule2')?.parentElement;
+    if (rules) rules.style.display = valid ? '' : 'none';
+    if (!valid) { this._riskAmount = 0; return; }
 
     let riskAmount = 0;
     let riskPct = 0;
@@ -2449,6 +2466,49 @@ const Settings = {
 window.addEventListener('DOMContentLoaded', () => App.init());
 
 const UsdNews = {
+  openCalendar() {
+    this.draftFrom = document.getElementById('news-from').value;
+    this.draftTo = document.getElementById('news-to').value;
+    this.month = new Date((this.draftFrom || App.today()).slice(0,7) + '-01T12:00');
+    this.selectingEnd = false;
+    this.drawMonths();
+  },
+  moveMonth(n) { this.month.setMonth(this.month.getMonth()+n); this.drawMonths(); },
+  pickDay(day) {
+    if (!this.selectingEnd) { this.draftFrom=day; this.draftTo=day; this.selectingEnd=true; }
+    else { this.draftTo=day; if(day<this.draftFrom) [this.draftFrom,this.draftTo]=[day,this.draftFrom]; this.selectingEnd=false; }
+    this.drawMonths();
+  },
+  preset(kind) {
+    const start = new Date(); start.setHours(12,0,0,0);
+    let end = new Date(start);
+    if (kind.includes('week')) { start.setDate(start.getDate()-start.getDay()+(kind==='nextweek'?7:0)); end=new Date(start); end.setDate(end.getDate()+6); }
+    if (kind.includes('month')) { start.setDate(1); start.setMonth(start.getMonth()+(kind==='nextmonth'?1:0)); end=new Date(start.getFullYear(),start.getMonth()+1,0,12); }
+    this.draftFrom=App.today(start); this.draftTo=App.today(end); this.month=new Date(start.getFullYear(),start.getMonth(),1,12); this.selectingEnd=false; this.drawMonths();
+  },
+  applyRange() {
+    document.getElementById('news-from').value=this.draftFrom;
+    document.getElementById('news-to').value=this.draftTo;
+    document.getElementById('news-calendar').open=false; this.render();
+  },
+  drawMonths() {
+    const host=document.getElementById('news-months'); host.replaceChildren();
+    document.getElementById('news-month-title').textContent=this.month.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+    document.getElementById('news-range-preview').textContent=this.draftFrom ? `${this.draftFrom} → ${this.draftTo} · ${this.selectingEnd?'Pilih tanggal akhir':'Siap diterapkan'}` : 'Pilih tanggal awal, lalu tanggal akhir.';
+    for(let offset=0;offset<2;offset++) {
+      const date=new Date(this.month.getFullYear(),this.month.getMonth()+offset,1,12);
+      const panel=document.createElement('section'); const title=document.createElement('h3'); title.textContent=date.toLocaleDateString('id-ID',{month:'long',year:'numeric'}); panel.append(title);
+      const grid=document.createElement('div');grid.className='month-grid';
+      for(const name of ['Min','Sen','Sel','Rab','Kam','Jum','Sab']) {const el=document.createElement('small');el.textContent=name;grid.append(el);}
+      for(let i=0;i<date.getDay();i++) grid.append(document.createElement('span'));
+      const month=date.getMonth();
+      while(date.getMonth()===month) {
+        const day=App.today(date), button=document.createElement('button');button.type='button';button.textContent=date.getDate();button.setAttribute('aria-label',day);button.onclick=()=>this.pickDay(day);
+        button.classList.toggle('selected',day===this.draftFrom||day===this.draftTo);button.classList.toggle('in-range',day>this.draftFrom&&day<this.draftTo);button.setAttribute('aria-pressed',String(day>=this.draftFrom&&day<=this.draftTo));grid.append(button);date.setDate(date.getDate()+1);
+      }
+      panel.append(grid);host.append(panel);
+    }
+  },
   goldScenario({title,forecast,previous}) {
     // Directional USD sensitivity only; not a model of release surprises.
     const parse = value => /^([+-]?\d+(?:\.\d+)?)(%|K|M|B|T)?$/.exec(String(value ?? '').trim());
@@ -2515,8 +2575,10 @@ const UsdNews = {
     const upcoming = this.events.filter(e => {
       const date = new Date(e.date);
       const day = App.today(date);
-      return impacts.includes(e.impact) && date.getTime() > Date.now() && (!from || day >= from) && (!to || day <= to);
+      return impacts.includes(e.impact) && (from || to || date.getTime() > Date.now()) && (!from || day >= from) && (!to || day <= to);
     });
+    const available=this.events.filter(e=>{const day=App.today(new Date(e.date));return (!from||day>=from)&&(!to||day<=to)&&(from||to||Date.parse(e.date)>Date.now())&&e.impact!=='Holiday';});
+    document.getElementById('news-coverage').textContent=`Menampilkan ${upcoming.length} dari ${available.length} jadwal tersedia dalam rentang. ` + (available.length>upcoming.length?'Sebagian tersembunyi oleh filter dampak; periksa Belum dinilai. ':'') + 'Cakupan BEA terbatas, bukan kalender Forex Factory lengkap.';
     list.replaceChildren();
     const add = (parent,tag,text,cls='') => {
       const node = document.createElement(tag);
